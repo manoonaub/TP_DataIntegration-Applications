@@ -608,6 +608,32 @@ elif page == "⚠️ Data Quality (Part 1.C-D)":
     )
     st.dataframe(report, use_container_width=True, hide_index=True)
 
+    st.markdown("## Impact analysis")
+    st.markdown(
+        """
+- **`2024.csv` unjoinable (#1)**: any enrichment relying on it (vehicle age, CNIT-based make/model) can only
+  be attached at the Silver layer through a best-effort reconciliation, and must be flagged as lower-confidence -
+  failing to do so would silently corrupt the Gold model with wrong vehicle-age joins.
+- **`lieux` grain mismatch (#2)**: a naive `caract.merge(lieux, on="Num_Acc")` inflates the row count by about
+  29% - every downstream count (accidents, severity totals) would be wrong unless `lieux` is deduplicated first.
+- **Invalid `sexe = -1` (#4)**: if kept as-is, it would appear as a spurious third category in any sex-based
+  chart or KPI instead of being excluded or flagged as unknown.
+- **Implausible `vma` (#5)** and **age outliers (#6, #11)**: left untreated, they would distort averages
+  (e.g. an average speed limit pulled up by a single 900 km/h entry) and could mislead a "speed limit vs.
+  severity" analysis or a "driver age" KPI.
+- **Swapped coordinates (#7)**, though only 3 rows, is exactly the kind of error that silently breaks a map
+  visualization (points appearing in the wrong region) or a geospatial join to administrative boundaries -
+  small volume, disproportionate visual/analytical impact.
+- **Duplicate `num_veh` (#8)**: would silently duplicate person-level rows in the Gold fact table if joins are
+  built on `(Num_Acc, num_veh)` instead of `id_vehicule`, inflating counts in any "involvement" metric.
+- **Missing values (#9, #10, #13)** reduce the *usable* population for age/vehicle-age analyses without
+  threatening the rest of the dataset, provided the nulls are preserved rather than imputed with a default
+  (which would bias averages).
+- **Structural `-1` sentinels (#12)** are not a defect, but treating them as numeric missing data would
+  understate data completeness and could corrupt any statistic computed naively (e.g. `mean(secu2)`).
+"""
+    )
+
 # ----------------------------------------------------------------------------
 # Page: Silver Transformations
 # ----------------------------------------------------------------------------
@@ -632,6 +658,8 @@ elif page == "🛠️ Silver Transformations (Part 2.A)":
 | Deduplication | Drop the `2024.csv` and `lieux` exact duplicates | Removes the key duplicates found |
 | Deduplication | Keep one `lieux` row per accident (first segment) | Restores the 1-row-per-accident grain, avoids fact-table fan-out |
 | Deduplication | Join `usagers` and `vehicules` on `id_vehicule` (not `num_veh`) | Avoids fan-out from the duplicate `num_veh` |
+| Documentation | Every rule above implemented as a named, testable function with before/after row counts shown live in this dashboard | Auditable pipeline - Bronze is never mutated in place, every Silver table can be traced back to the rule that produced it |
+| Documentation | `reconciled` flag on `silver_v2024_quarantine`, `vma_flag_invalid` / `sexe_flag_invalid` / `has_multiple_road_segments` flags | Anomalies are recorded as columns, not silently dropped, so any consumer can see what was changed and why |
 """
     )
 
